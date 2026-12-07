@@ -118,7 +118,13 @@ bloquear robôs — ficam para depois.
   usar a API oficial com token. Ainda não foi testado se a busca/ofertas ficam
   acessíveis com token.
 
-**Proposta (aguardando confirmação):** a v1 começa **só com a Kabum**. O Mercado Livre entra depois, pela
+**Decisão (confirmada em 2026-12-07):** a v1 começa **só com a Kabum**.
+
+Semântica dos preços na página de ofertas (verificado em 120 itens): `price` =
+`oldPrice` = preço normal (cartão/parcelado); `priceWithDiscount` = preço à vista
+no PIX; `offerDiscount` = % da oferta informado pela Kabum (ex.: 13%), que **não**
+inclui o desconto do PIX. O filtro de desconto mínimo usa `offerDiscount`. Link
+do produto: `https://www.kabum.com.br/produto/{code}/{friendlyName}` (testado, 200). O Mercado Livre entra depois, pela
 API oficial, quando houver um app de desenvolvedor criado pelo dono do projeto.
 
 Categorias: hardware, periféricos, notebooks, celulares, monitores.
