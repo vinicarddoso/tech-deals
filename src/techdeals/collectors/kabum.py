@@ -23,32 +23,35 @@ def _cents(value) -> int:
     return round(float(value) * 100) if value else 0
 
 
+_BAD_ITEM = (KeyError, TypeError, ValueError, AttributeError, OSError, OverflowError)
+
+
 def _parse_item(item: dict) -> Offer | None:
+    """Converte um item da Kabum em Offer; devolve None se qualquer campo vier inválido."""
     try:
         code = item["code"]
         title = item["name"]
         price_cents = _cents(item.get("priceWithDiscount"))
-    except (KeyError, TypeError, ValueError):
+        if not code or not title or price_cents <= 0:
+            return None
+        regular = _cents(item.get("price")) or _cents(item.get("oldPrice")) or price_cents
+        end = (item.get("offerDates") or {}).get("endDate")
+        return Offer(
+            store=STORE,
+            product_id=str(code),
+            title=title,
+            url=PRODUCT_URL.format(code=code, slug=item.get("friendlyName") or ""),
+            image_url=item.get("image") or None,
+            category=item.get("category") or "",
+            price_cents=price_cents,
+            regular_price_cents=regular,
+            discount_pct=int(float(item.get("offerDiscount") or 0)),
+            installments=item.get("maxInstallment") or None,
+            stock=item.get("quantity"),
+            ends_at=datetime.fromtimestamp(end, UTC) if end else None,
+        )
+    except _BAD_ITEM:
         return None
-    if not code or not title or price_cents <= 0:
-        return None
-
-    regular = _cents(item.get("price")) or _cents(item.get("oldPrice")) or price_cents
-    end = (item.get("offerDates") or {}).get("endDate")
-    return Offer(
-        store=STORE,
-        product_id=str(code),
-        title=title,
-        url=PRODUCT_URL.format(code=code, slug=item.get("friendlyName") or ""),
-        image_url=item.get("image") or None,
-        category=item.get("category") or "",
-        price_cents=price_cents,
-        regular_price_cents=regular,
-        discount_pct=int(item.get("offerDiscount") or 0),
-        installments=item.get("maxInstallment") or None,
-        stock=item.get("quantity"),
-        ends_at=datetime.fromtimestamp(end, UTC) if end else None,
-    )
 
 
 def parse_offers_page(html: str) -> tuple[list[Offer], int]:
@@ -104,8 +107,8 @@ class KabumCollector:
             await self._sleep(self._delay)
             try:
                 page_offers, _ = await self._fetch(page)
-            except CollectorError as exc:
-                log.warning("Kabum: parando na página %d: %s", page, exc)
+            except Exception as exc:  # páginas seguintes: fica com o que já leu
+                log.warning("Kabum: parando na página %d: %r", page, exc)
                 break
             offers.extend(page_offers)
 
