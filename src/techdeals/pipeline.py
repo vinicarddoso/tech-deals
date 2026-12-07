@@ -79,7 +79,7 @@ async def _publish_to(
         except Exception as exc:  # um canal com problema não bloqueia os outros
             log.warning("Falha ao publicar em %s: %s", destination.key, exc)
             report.errors.append(f"{destination.key}: {exc}")
-            continue
+            return  # desiste deste destino nesta rodada; as ofertas ficam para a próxima
         await db.mark_published(destination.key, offer.key, offer.price_cents, now)
         report.published += 1
 

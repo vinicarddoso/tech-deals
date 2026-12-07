@@ -152,6 +152,23 @@ async def test_publish_failure_does_not_block_others(db):
     assert len(broken.posted) == 1 and len(ok.posted) == 1
 
 
+async def test_broken_destination_stops_after_first_failure(db):
+    broken = Sink(key="discord:1", fail=True)
+    attempts = 0
+    original = broken.publish
+
+    async def counting(deal):
+        nonlocal attempts
+        attempts += 1
+        await original(deal)
+
+    broken.publish = counting
+    offers = [offer(str(i)) for i in range(5)]
+    report = await cycle(db, [FakeCollector(offers)], [broken])
+    assert attempts == 1
+    assert report.errors == ["discord:1: Missing Permissions"]
+
+
 async def test_destination_min_discount_respected(db):
     loose, strict = Sink(key="discord:1", min_discount=20), Sink(key="discord:2", min_discount=30)
     await cycle(db, [FakeCollector([offer("1", discount=25)])], [loose, strict])

@@ -77,6 +77,14 @@ async def test_set_channel_keeps_min_discount_and_overwrites_channel(db):
     assert await db.get_guild_config(1) == GuildConfig(guild_id=1, channel_id=777, min_discount=None)
 
 
+async def test_delete_guild_config(db):
+    await db.set_channel(1, 555)
+    await db.set_channel(2, 777)
+    await db.delete_guild_config(1)
+    assert await db.get_guild_config(1) is None
+    assert [c.guild_id for c in await db.list_guild_configs()] == [2]
+
+
 async def test_open_creates_parent_dir(tmp_path):
     path = tmp_path / "a" / "b.db"
     database = await Database.open(path)
