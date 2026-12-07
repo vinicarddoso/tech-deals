@@ -62,11 +62,14 @@ docker build -t tek-deals .
 ```
 
 ```powershell
-docker run -d --name tek-deals --restart unless-stopped --env-file .env -v ${PWD}/data:/app/data tek-deals
+docker run -d --name tek-deals --restart unless-stopped --init --env-file .env -v tek-deals-data:/app/data tek-deals
 ```
 
-A pasta `data/` guarda o banco de dados (histórico de preços e configurações).
-Mantenha-a entre atualizações para não perder o histórico nem repostar ofertas.
+O volume `tek-deals-data` guarda o banco de dados (histórico de preços e
+configurações). Mantenha-o entre atualizações para não perder o histórico nem
+repostar ofertas. Use um volume com nome, como acima: se você montar uma pasta do
+servidor (`-v ./data:/app/data`), ela precisa pertencer ao usuário 1000
+(`chown 1000:1000 data`), senão o bot não consegue abrir o banco.
 
 ## 5. Comandos no Discord
 

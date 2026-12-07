@@ -38,6 +38,32 @@ def build_destinations(
     return destinations
 
 
+def status_text(
+    config: GuildConfig | None, report: CycleReport | None, default_min_discount: int
+) -> str:
+    """Texto do /status. Mostra só os erros de coleta e os do canal deste servidor."""
+    channel_id = config.channel_id if config else None
+    min_discount = config.min_discount if config else None
+    lines = [
+        f"**Canal:** {f'<#{channel_id}>' if channel_id else 'não configurado — use /canal'}",
+        "**Desconto mínimo:** "
+        + (f"{min_discount}%" if min_discount else f"{default_min_discount}% (padrão)"),
+    ]
+    if report is None:
+        lines.append("**Última rodada:** ainda não rodou")
+        return "\n".join(lines)
+
+    lines.append(f"**Última rodada:** <t:{int(report.started_at.timestamp())}:R>")
+    lines.append(
+        f"{report.collected} coletadas / {report.tech} de tecnologia"
+        f" / {report.published} publicadas"
+    )
+    own = f"discord:{channel_id}:"
+    relevant = [e for e in report.errors if not e.startswith("discord:") or e.startswith(own)]
+    lines.extend(f"⚠️ {error}" for error in relevant[:10])
+    return "\n".join(lines)
+
+
 class TechDealsBot(discord.Client):
     def __init__(self, settings: Settings, db: Database, collectors: Sequence[Collector]) -> None:
         intents = discord.Intents.none()
@@ -94,29 +120,9 @@ class TechDealsBot(discord.Client):
         )
         return report
 
-    def _status_text(self, config: GuildConfig | None) -> str:
-        channel = f"<#{config.channel_id}>" if config and config.channel_id else None
-        min_discount = config.min_discount if config else None
-        lines = [
-            f"**Canal:** {channel or 'não configurado — use /canal'}",
-            "**Desconto mínimo:** "
-            + (
-                f"{min_discount}%"
-                if min_discount
-                else f"{self.settings.default_min_discount}% (padrão)"
-            ),
-        ]
-        report = self.last_report
-        if report is None:
-            lines.append("**Última rodada:** ainda não rodou")
-        else:
-            lines.append(f"**Última rodada:** <t:{int(report.started_at.timestamp())}:R>")
-            lines.append(
-                f"{report.collected} coletadas / {report.tech} de tecnologia"
-                f" / {report.published} publicadas"
-            )
-            lines.extend(f"⚠️ {error}" for error in report.errors[:10])
-        return "\n".join(lines)
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        await self.db.delete_guild_config(guild.id)
+        log.info("Removido do servidor %s; configuração apagada", guild.id)
 
     def _register_commands(self) -> None:
         bot = self
@@ -157,4 +163,5 @@ class TechDealsBot(discord.Client):
         @app_commands.default_permissions(manage_guild=True)
         async def status(interaction: discord.Interaction) -> None:
             config = await bot.db.get_guild_config(interaction.guild_id)
-            await interaction.response.send_message(bot._status_text(config), ephemeral=True)
+            text = status_text(config, bot.last_report, bot.settings.default_min_discount)
+            await interaction.response.send_message(text, ephemeral=True)

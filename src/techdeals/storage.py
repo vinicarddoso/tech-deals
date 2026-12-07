@@ -156,6 +156,10 @@ class Database:
         )
         await self._conn.commit()
 
+    async def delete_guild_config(self, guild_id: int) -> None:
+        await self._conn.execute("DELETE FROM guild_config WHERE guild_id=?", (guild_id,))
+        await self._conn.commit()
+
     async def list_guild_configs(self) -> list[GuildConfig]:
         async with self._conn.execute(
             "SELECT guild_id, channel_id, min_discount FROM guild_config"
