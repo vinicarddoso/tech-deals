@@ -48,6 +48,28 @@ def test_parse_skips_malformed_items():
     assert [o.product_id for o in offers] == ["1", "4"]
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"price": "N/D"},
+        {"oldPrice": "N/D", "price": 0},
+        {"offerDiscount": "treze"},
+        {"offerDates": {"endDate": "2026-12-31T23:59:59"}},
+        {"offerDates": {"endDate": 10**18}},
+        {"offerDates": "amanhã"},
+    ],
+)
+def test_parse_skips_items_with_bad_secondary_fields(bad):
+    items = [kabum_item(code=1), kabum_item(code=2, **bad), kabum_item(code=3)]
+    offers, _ = parse_offers_page(kabum_page(items))
+    assert [o.product_id for o in offers] == ["1", "3"]
+
+
+def test_parse_accepts_fractional_discount():
+    o = parse_offers_page(kabum_page([kabum_item(offerDiscount="13.5")]))[0][0]
+    assert o.discount_pct == 13
+
+
 def test_parse_handles_missing_optional_fields():
     item = kabum_item(image="", maxInstallment="", offerDates=None)
     o = parse_offers_page(kabum_page([item]))[0][0]
@@ -108,6 +130,15 @@ async def test_collect_raises_on_network_error():
     async with httpx.AsyncClient() as client:
         with pytest.raises(CollectorError):
             await _collector(client, []).collect()
+
+
+@respx.mock
+async def test_collect_keeps_partial_result_on_unexpected_error_in_later_page():
+    _route(1).respond(200, text=kabum_page([kabum_item(code=1)], total=3))
+    _route(2).mock(side_effect=ValueError("algo inesperado"))
+    async with httpx.AsyncClient() as client:
+        offers = await _collector(client, []).collect()
+    assert [o.product_id for o in offers] == ["1"]
 
 
 @respx.mock
