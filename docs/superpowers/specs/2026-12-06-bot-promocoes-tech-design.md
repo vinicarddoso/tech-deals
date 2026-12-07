@@ -1,6 +1,6 @@
 # Bot de promoções de tecnologia — Design
 
-Status: **rascunho, aguardando aprovação**
+Status: **aprovado em 2026-12-07**
 Data: 2026-12-06
 
 ## Intenção e o porquê
@@ -83,10 +83,43 @@ Coletores (lojas) → Oferta padronizada → Banco (SQLite) → Afiliador → Pu
 
 ## Lojas iniciais
 
-Candidatas: **Kabum** e **Mercado Livre**. Antes de implementar, verificar quais
-permitem coleta estável sem bloqueio e qual é a forma mais estável (API pública,
-endpoint JSON do site ou HTML). Amazon, Pichau e Terabyte costumam bloquear
-robôs — ficam para depois.
+Candidatas: **Kabum** e **Mercado Livre**. Amazon, Pichau e Terabyte costumam
+bloquear robôs — ficam para depois.
+
+### Resultado do teste das lojas (2026-12-07)
+
+**Kabum — funciona.**
+- A página `https://www.kabum.com.br/ofertas/ofertaskabum?pagina=N` traz os
+  dados das ofertas em JSON dentro do HTML (`<script id="__NEXT_DATA__">`,
+  em `props.pageProps.dataOfferServer`). Sem bloqueio; o `robots.txt` não proíbe
+  `/ofertas`.
+- ~2.300 ofertas em ~39 páginas de 60 itens. Cada item tem: código, nome,
+  `friendlyName` (para montar o link `https://www.kabum.com.br/produto/{code}/{friendlyName}`),
+  categoria (ex.: `Hardware/...`, `Periféricos/...`), fabricante, imagem,
+  `oldPrice`, `price`, `priceWithDiscount` (à vista/PIX), `offerDiscount` (%),
+  estoque (`quantity`), avaliação e datas de início/fim da oferta.
+- Armadilha: no catálogo comum (API `servicespub.../catalog/v2`), **todo produto
+  mostra ~10% de "desconto"** — é só o desconto do PIX, não é promoção. Por isso
+  a fonte é a página de ofertas, e o histórico de preço próprio é que confirma se
+  a queda é real.
+- O filtro de tecnologia é feito pela categoria (departamentos como Hardware,
+  Periféricos, Computadores, Celular & Smartphone, Espaço Gamer, Games, Áudio,
+  TV, Tablets, Conectividade...). Ficam de fora Eletroportáteis, Ar e Ventilação,
+  Roupas, Gift Card etc.
+- Coleta educada: varrer as páginas com pausa entre requisições; ~39 requisições
+  por rodada.
+
+**Mercado Livre — bloqueado sem credenciais.**
+- API pública de busca (`/sites/MLB/search`): **403**.
+- Destaques (`/highlights/...`): **401**, exige token.
+- Página `/ofertas`: redireciona para verificação anti-robô, e o `robots.txt`
+  proíbe `/ofertas?`.
+- Caminho possível: criar um app no portal de desenvolvedores do Mercado Livre e
+  usar a API oficial com token. Ainda não foi testado se a busca/ofertas ficam
+  acessíveis com token.
+
+**Proposta (aguardando confirmação):** a v1 começa **só com a Kabum**. O Mercado Livre entra depois, pela
+API oficial, quando houver um app de desenvolvedor criado pelo dono do projeto.
 
 Categorias: hardware, periféricos, notebooks, celulares, monitores.
 
