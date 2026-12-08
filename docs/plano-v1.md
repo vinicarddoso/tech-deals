@@ -1,14 +1,12 @@
 # tech-deals v1 (Kabum → Discord) Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A Discord bot that collects Kabum offers every 15 minutes, keeps only real tech deals, and posts them to the channel each server configured.
 
 **Architecture:** Collectors → `Offer` → SQLite (price history + what was published) → selection rules → affiliate step (passthrough) → destinations. Discord is just one destination type; the pipeline knows nothing about Discord, so Telegram/WhatsApp later are new destinations only.
 
 **Tech Stack:** Python ≥ 3.12, discord.py ≥ 2.5, httpx, aiosqlite, python-dotenv; pytest, pytest-asyncio, respx.
 
-**Spec:** `docs/superpowers/specs/2026-12-06-bot-promocoes-tech-design.md` (read the "Resultado do teste das lojas" section — it pins the Kabum data source and price semantics).
+**Spec:** `docs/design.md` (read the "Resultado do teste das lojas" section — it pins the Kabum data source and price semantics).
 
 ## Global Constraints
 

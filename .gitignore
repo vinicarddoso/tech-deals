@@ -28,6 +28,3 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Superpowers scratch
-.superpowers/
