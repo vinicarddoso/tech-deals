@@ -201,3 +201,11 @@ async def test_inflated_offer_is_not_posted(db):
     await db.record_price(("kabum", "1"), 8000, NOW - timedelta(days=10))
     await cycle(db, [FakeCollector([replace(offer("1"), price_cents=10000)])], [sink])
     assert sink.posted == []
+
+
+async def test_collector_warnings_are_reported(db):
+    collector = FakeCollector([offer("1")])
+    collector.warnings = ["leu só 1 de 3 páginas"]
+    report = await cycle(db, [collector], [Sink()])
+    assert report.errors == ["kabum: leu só 1 de 3 páginas"]
+    assert report.published == 1

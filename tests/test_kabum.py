@@ -148,3 +148,23 @@ async def test_collect_keeps_partial_result_when_later_page_fails():
     async with httpx.AsyncClient() as client:
         offers = await _collector(client, []).collect()
     assert [o.product_id for o in offers] == ["1"]
+
+
+@respx.mock
+async def test_collect_reports_warning_when_stopping_early():
+    _route(1).respond(200, text=kabum_page([kabum_item(code=1)], total=3))
+    _route(2).respond(500, text="oops")
+    async with httpx.AsyncClient() as client:
+        collector = _collector(client, [])
+        await collector.collect()
+    assert collector.warnings == ["leu só 1 de 3 páginas (Kabum respondeu 500)"]
+
+
+@respx.mock
+async def test_collect_clears_warnings_on_full_read():
+    _route(1).respond(200, text=kabum_page([kabum_item(code=1)], total=1))
+    async with httpx.AsyncClient() as client:
+        collector = _collector(client, [])
+        collector.warnings = ["antigo"]
+        await collector.collect()
+    assert collector.warnings == []

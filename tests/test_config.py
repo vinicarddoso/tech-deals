@@ -57,3 +57,24 @@ def test_invalid_number_names_variable():
 def test_out_of_range(var, value):
     with pytest.raises(ConfigError, match=var):
         load_settings({"DISCORD_TOKEN": "x", var: value})
+
+
+def test_invalid_log_level():
+    with pytest.raises(ConfigError, match="LOG_LEVEL"):
+        load_settings({"DISCORD_TOKEN": "x", "LOG_LEVEL": "VERBOSE"})
+
+
+def test_telegram_optional():
+    s = load_settings({"DISCORD_TOKEN": "x"})
+    assert s.telegram_token is None and s.telegram_chat_id is None
+
+
+def test_telegram_configured():
+    s = load_settings({"DISCORD_TOKEN": "x", "TELEGRAM_BOT_TOKEN": "1:a", "TELEGRAM_CHAT_ID": "@promos"})
+    assert (s.telegram_token, s.telegram_chat_id) == ("1:a", "@promos")
+
+
+@pytest.mark.parametrize("env", [{"TELEGRAM_BOT_TOKEN": "1:a"}, {"TELEGRAM_CHAT_ID": "@promos"}])
+def test_telegram_needs_both(env):
+    with pytest.raises(ConfigError, match="TELEGRAM"):
+        load_settings({"DISCORD_TOKEN": "x", **env})

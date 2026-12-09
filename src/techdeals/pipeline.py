@@ -46,6 +46,7 @@ async def _collect_all(collectors: Sequence[Collector], report: CycleReport) -> 
             report.errors.append(f"{collector.store}: {exc}")
             continue
         offers.extend(found)
+        report.errors.extend(f"{collector.store}: {w}" for w in getattr(collector, "warnings", []))
     report.collected = len(offers)
     return offers
 
@@ -58,13 +59,13 @@ async def _publish_to(
     cap: int,
     report: CycleReport,
 ) -> None:
+    published = await db.published_prices(destination.key)
     candidates = []
     for offer, stats in observed:
-        last = await db.last_published_price(destination.key, offer.key)
         decision = evaluate(
             offer,
             stats=stats,
-            last_published_cents=last,
+            last_published_cents=published.get(offer.key),
             min_discount=destination.min_discount,
             now=now,
         )
@@ -98,9 +99,8 @@ async def run_cycle(
 
     observed: list[tuple[Offer, PriceStats]] = []
     for offer in offers:
-        stats = await db.price_stats(offer.key, now)
-        await db.record_price(offer.key, offer.price_cents, now)
-        observed.append((offer, stats))
+        observed.append((offer, await db.price_stats(offer.key, now)))
+    await db.record_prices([(o.key, o.price_cents) for o in offers], now)
 
     for destination in destinations:
         await _publish_to(destination, observed, db, now, max_posts_per_destination, report)
