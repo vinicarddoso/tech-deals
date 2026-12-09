@@ -1,11 +1,12 @@
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import tasks
 
+from techdeals.categories import CATEGORY_GROUPS, GROUP_LABELS, category_group
 from techdeals.collectors.base import Collector
 from techdeals.config import Settings
 from techdeals.pipeline import CycleReport, Deal, Destination, run_cycle
@@ -14,19 +15,26 @@ from techdeals.storage import Database, GuildConfig
 
 log = logging.getLogger(__name__)
 
-Send = Callable[[int, Deal], Awaitable[None]]
+Send = Callable[[int, Deal, int | None], Awaitable[None]]  # canal, oferta, cargo a marcar
 
 
 def build_destinations(
-    configs: Sequence[GuildConfig], default_min_discount: int, send: Send
+    configs: Sequence[GuildConfig],
+    default_min_discount: int,
+    send: Send,
+    roles_by_guild: Mapping[int, Mapping[str, int]] | None = None,
 ) -> list[Destination]:
     destinations = []
     for config in configs:
         if config.channel_id is None:
             continue
+        roles = (roles_by_guild or {}).get(config.guild_id, {})
 
-        async def publish(deal: Deal, channel_id: int = config.channel_id) -> None:
-            await send(channel_id, deal)
+        async def publish(
+            deal: Deal, channel_id: int = config.channel_id, roles: Mapping[str, int] = roles
+        ) -> None:
+            group = category_group(deal.offer.category)
+            await send(channel_id, deal, roles.get(group) if group else None)
 
         destinations.append(
             Destination(
@@ -107,14 +115,27 @@ class TechDealsBot(discord.Client):
         except Exception:
             log.exception("Rodada de coleta falhou")
 
-    async def _send(self, channel_id: int, deal: Deal) -> None:
+    async def _send(self, channel_id: int, deal: Deal, role_id: int | None) -> None:
         channel = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
         embed, view = build_message(deal)
-        await channel.send(embed=embed, view=view)
+        if role_id is None:
+            await channel.send(embed=embed, view=view)
+            return
+        await channel.send(
+            content=f"<@&{role_id}>",
+            embed=embed,
+            view=view,
+            allowed_mentions=discord.AllowedMentions(
+                everyone=False, users=False, roles=[discord.Object(id=role_id)]
+            ),
+        )
 
     async def run_once(self) -> CycleReport:
         configs = await self.db.list_guild_configs()
-        destinations = build_destinations(configs, self.settings.default_min_discount, self._send)
+        roles = await self.db.all_category_roles()
+        destinations = build_destinations(
+            configs, self.settings.default_min_discount, self._send, roles
+        )
         destinations += self.extra_destinations
         report = await run_cycle(
             self.collectors,
@@ -178,3 +199,115 @@ class TechDealsBot(discord.Client):
             config = await bot.db.get_guild_config(interaction.guild_id)
             text = status_text(config, bot.last_report, bot.settings.default_min_discount)
             await interaction.response.send_message(text, ephemeral=True)
+
+        self._register_alert_commands()
+
+    def _register_alert_commands(self) -> None:
+        bot = self
+        choices = [app_commands.Choice(name=label, value=key) for key, label in CATEGORY_GROUPS]
+
+        async def reply(interaction: discord.Interaction, text: str) -> None:
+            await interaction.response.send_message(text, ephemeral=True)
+
+        async def role_for(interaction: discord.Interaction, key: str) -> discord.Role | None:
+            roles = await bot.db.category_roles(interaction.guild_id)
+            return interaction.guild.get_role(roles[key]) if key in roles else None
+
+        alerta = app_commands.Group(
+            name="alerta",
+            description="Cargos marcados quando entra promoção de uma categoria",
+            guild_only=True,
+            default_permissions=discord.Permissions(manage_roles=True),
+        )
+
+        @alerta.command(name="criar", description="Cria o cargo de alerta de uma categoria")
+        @app_commands.describe(categoria="Categoria que vai ganhar um cargo de alerta")
+        @app_commands.choices(categoria=choices)
+        async def criar(interaction: discord.Interaction, categoria: app_commands.Choice[str]) -> None:
+            existing = await role_for(interaction, categoria.value)
+            if existing:
+                await reply(interaction, f"Essa categoria já tem o cargo {existing.mention}.")
+                return
+            if not interaction.guild.me.guild_permissions.manage_roles:
+                await reply(
+                    interaction,
+                    "Preciso da permissão **Gerenciar cargos** para criar o cargo de alerta.",
+                )
+                return
+            role = await interaction.guild.create_role(
+                name=f"🔔 {categoria.name}", mentionable=True, reason="Alerta de promoções"
+            )
+            await bot.db.set_category_role(interaction.guild_id, categoria.value, role.id)
+            await reply(
+                interaction,
+                f"Pronto! Promoções de **{categoria.name}** vão marcar {role.mention}. "
+                f"Os membros entram com `/seguir` e saem com `/parar`.",
+            )
+
+        @alerta.command(name="remover", description="Remove o cargo de alerta de uma categoria")
+        @app_commands.describe(categoria="Categoria que vai perder o cargo de alerta")
+        @app_commands.choices(categoria=choices)
+        async def remover(
+            interaction: discord.Interaction, categoria: app_commands.Choice[str]
+        ) -> None:
+            role = await role_for(interaction, categoria.value)
+            await bot.db.remove_category_role(interaction.guild_id, categoria.value)
+            if role:
+                try:
+                    await role.delete(reason="Alerta de promoções removido")
+                except discord.HTTPException:
+                    log.warning("Não consegui apagar o cargo %s", role.id)
+            await reply(interaction, f"Alerta de **{categoria.name}** removido.")
+
+        @alerta.command(name="lista", description="Mostra os cargos de alerta deste servidor")
+        async def lista(interaction: discord.Interaction) -> None:
+            roles = await bot.db.category_roles(interaction.guild_id)
+            if not roles:
+                await reply(interaction, "Nenhum alerta criado ainda. Use `/alerta criar`.")
+                return
+            lines = [f"• {GROUP_LABELS.get(key, key)}: <@&{role_id}>" for key, role_id in roles.items()]
+            await reply(interaction, "\n".join(lines))
+
+        self.tree.add_command(alerta)
+
+        async def toggle(
+            interaction: discord.Interaction, categoria: app_commands.Choice[str], follow: bool
+        ) -> None:
+            role = await role_for(interaction, categoria.value)
+            if role is None:
+                await reply(
+                    interaction,
+                    f"**{categoria.name}** ainda não tem alerta neste servidor. "
+                    "Peça a um admin para usar `/alerta criar`.",
+                )
+                return
+            try:
+                if follow:
+                    await interaction.user.add_roles(role, reason="Seguiu alerta de promoções")
+                else:
+                    await interaction.user.remove_roles(role, reason="Parou alerta de promoções")
+            except discord.Forbidden:
+                await reply(
+                    interaction,
+                    f"Não consegui mexer no cargo {role.mention}: meu cargo precisa estar acima "
+                    "dele na lista de cargos do servidor.",
+                )
+                return
+            if follow:
+                await reply(interaction, f"Feito! Você será avisado das promoções de **{categoria.name}**.")
+            else:
+                await reply(interaction, f"Você não será mais avisado de **{categoria.name}**.")
+
+        @self.tree.command(name="seguir", description="Receba um aviso quando entrar promoção de uma categoria")
+        @app_commands.guild_only()
+        @app_commands.describe(categoria="Categoria que você quer seguir")
+        @app_commands.choices(categoria=choices)
+        async def seguir(interaction: discord.Interaction, categoria: app_commands.Choice[str]) -> None:
+            await toggle(interaction, categoria, follow=True)
+
+        @self.tree.command(name="parar", description="Pare de receber avisos de uma categoria")
+        @app_commands.guild_only()
+        @app_commands.describe(categoria="Categoria que você quer parar de seguir")
+        @app_commands.choices(categoria=choices)
+        async def parar(interaction: discord.Interaction, categoria: app_commands.Choice[str]) -> None:
+            await toggle(interaction, categoria, follow=False)

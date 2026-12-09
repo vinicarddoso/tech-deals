@@ -114,3 +114,20 @@ async def test_published_prices_for_destination(db):
     await db.mark_published("discord:1", KEY, 100, NOW)
     await db.mark_published("discord:2", ("kabum", "2"), 50, NOW)
     assert await db.published_prices("discord:1") == {KEY: 100}
+
+
+async def test_category_roles(db):
+    await db.set_category_role(1, "gpu", 111)
+    await db.set_category_role(1, "cpu", 222)
+    await db.set_category_role(2, "gpu", 333)
+    await db.set_category_role(1, "gpu", 444)
+    assert await db.category_roles(1) == {"gpu": 444, "cpu": 222}
+    await db.remove_category_role(1, "cpu")
+    assert await db.all_category_roles() == {1: {"gpu": 444}, 2: {"gpu": 333}}
+
+
+async def test_delete_guild_config_also_removes_roles(db):
+    await db.set_channel(1, 10)
+    await db.set_category_role(1, "gpu", 111)
+    await db.delete_guild_config(1)
+    assert await db.category_roles(1) == {}
