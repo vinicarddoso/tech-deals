@@ -96,7 +96,7 @@ class Database:
             min_price_cents=min(candidates) if candidates else None,
         )
 
-    async def record_price(self, key: Key, price_cents: int, now: datetime) -> None:
+    async def _insert_price_if_changed(self, key: Key, price_cents: int, now: datetime) -> None:
         latest = await self._one(
             "SELECT price_cents FROM price_history WHERE store=? AND product_id=?"
             " ORDER BY seen_at DESC, rowid DESC LIMIT 1",
@@ -108,6 +108,14 @@ class Database:
             "INSERT INTO price_history (store, product_id, price_cents, seen_at) VALUES (?,?,?,?)",
             (*key, price_cents, _ts(now)),
         )
+
+    async def record_price(self, key: Key, price_cents: int, now: datetime) -> None:
+        await self.record_prices([(key, price_cents)], now)
+
+    async def record_prices(self, entries: list[tuple[Key, int]], now: datetime) -> None:
+        """Grava vários preços numa única transação (só os que mudaram)."""
+        for key, price_cents in entries:
+            await self._insert_price_if_changed(key, price_cents, now)
         await self._conn.commit()
 
     # --- publicações ---------------------------------------------------------
@@ -118,6 +126,13 @@ class Database:
             (destination, *key),
         )
         return row[0] if row else None
+
+    async def published_prices(self, destination: str) -> dict[Key, int]:
+        async with self._conn.execute(
+            "SELECT store, product_id, price_cents FROM published WHERE destination=?",
+            (destination,),
+        ) as cursor:
+            return {(store, pid): price async for store, pid, price in cursor}
 
     async def mark_published(
         self, destination: str, key: Key, price_cents: int, now: datetime

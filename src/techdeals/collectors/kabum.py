@@ -91,6 +91,7 @@ class KabumCollector:
         self._delay = delay_seconds
         self._max_pages = max_pages
         self._sleep = sleep
+        self.warnings: list[str] = []
 
     async def _fetch(self, page: int) -> tuple[list[Offer], int]:
         try:
@@ -102,13 +103,17 @@ class KabumCollector:
         return parse_offers_page(response.text)
 
     async def collect(self) -> list[Offer]:
+        self.warnings = []
         offers, total = await self._fetch(1)
-        for page in range(2, min(total, self._max_pages) + 1):
+        last_page = min(total, self._max_pages)
+        for page in range(2, last_page + 1):
             await self._sleep(self._delay)
             try:
                 page_offers, _ = await self._fetch(page)
             except Exception as exc:  # páginas seguintes: fica com o que já leu
                 log.warning("Kabum: parando na página %d: %r", page, exc)
+                reason = str(exc) or exc.__class__.__name__
+                self.warnings.append(f"leu só {page - 1} de {last_page} páginas ({reason})")
                 break
             offers.extend(page_offers)
 

@@ -13,5 +13,6 @@ class ParseError(CollectorError):
 
 class Collector(Protocol):
     store: str
+    warnings: list[str]  # avisos da última coleta (ex.: leu só parte das páginas)
 
     async def collect(self) -> list[Offer]: ...

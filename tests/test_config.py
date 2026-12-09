@@ -57,3 +57,8 @@ def test_invalid_number_names_variable():
 def test_out_of_range(var, value):
     with pytest.raises(ConfigError, match=var):
         load_settings({"DISCORD_TOKEN": "x", var: value})
+
+
+def test_invalid_log_level():
+    with pytest.raises(ConfigError, match="LOG_LEVEL"):
+        load_settings({"DISCORD_TOKEN": "x", "LOG_LEVEL": "VERBOSE"})
