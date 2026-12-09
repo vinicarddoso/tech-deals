@@ -1,6 +1,6 @@
 # tek-deals
 
-Bot do Discord que posta promoções de tecnologia da KaBuM! automaticamente.
+Bot que posta promoções de tecnologia da KaBuM! automaticamente no Discord e, se quiser, num canal do Telegram.
 
 ## Como usar
 
@@ -12,6 +12,8 @@ Bot do Discord que posta promoções de tecnologia da KaBuM! automaticamente.
 pip install -e .
 python -m techdeals
 ```
+
+Para o Telegram, preencha também `TELEGRAM_BOT_TOKEN` (do @BotFather) e `TELEGRAM_CHAT_ID` (ex.: `@meucanal`) no `.env`. O bot precisa ser administrador do canal.
 
 ## Comandos
 

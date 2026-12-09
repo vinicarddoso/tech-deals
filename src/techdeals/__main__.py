@@ -9,6 +9,8 @@ from dotenv import load_dotenv
 from techdeals.bot import TechDealsBot
 from techdeals.collectors.kabum import KabumCollector
 from techdeals.config import ConfigError, Settings, load_settings
+from techdeals.pipeline import Destination
+from techdeals.publishers.telegram import TelegramPublisher
 from techdeals.storage import Database
 
 USER_AGENT = (
@@ -25,12 +27,29 @@ async def run(settings: Settings) -> None:
         follow_redirects=True,
     )
     try:
-        bot = TechDealsBot(settings, db, [KabumCollector(client)])
+        extra = []
+        if settings.telegram_token and settings.telegram_chat_id:
+            telegram = TelegramPublisher(client, settings.telegram_token, settings.telegram_chat_id)
+            extra.append(
+                Destination(
+                    key=telegram.key,
+                    min_discount=settings.default_min_discount,
+                    publish=telegram.publish,
+                )
+            )
+        bot = TechDealsBot(settings, db, [KabumCollector(client)], extra)
         async with bot:
             await bot.start(settings.discord_token)
     finally:
         await client.aclose()
         await db.close()
+
+
+def configure_logging(level: str) -> None:
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx registra a URL de cada requisição; a do Telegram contém o token do bot
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 def main() -> None:
@@ -40,10 +59,7 @@ def main() -> None:
     except ConfigError as exc:
         print(f"Erro de configuração: {exc}", file=sys.stderr)
         sys.exit(1)
-    logging.basicConfig(
-        level=settings.log_level,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    configure_logging(settings.log_level)
     try:
         asyncio.run(run(settings))
     except KeyboardInterrupt:

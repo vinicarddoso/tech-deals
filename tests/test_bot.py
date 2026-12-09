@@ -70,3 +70,48 @@ async def test_leaving_a_guild_deletes_its_config():
         assert await db.get_guild_config(1) is None
     finally:
         await db.close()
+
+
+async def test_run_once_also_publishes_to_extra_destinations():
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from techdeals.bot import TechDealsBot
+    from techdeals.config import load_settings
+    from techdeals.models import Offer
+    from techdeals.pipeline import Destination
+    from techdeals.storage import Database
+
+    offer = Offer(
+        store="kabum", product_id="1", title="SSD", url="https://www.kabum.com.br/produto/1/x",
+        image_url=None, category="Hardware/SSD", price_cents=10000, regular_price_cents=20000,
+        discount_pct=30, installments=None, stock=5,
+        ends_at=datetime.now(UTC) + timedelta(days=1),
+    )
+
+    async def collect():
+        return [offer]
+
+    posted = []
+
+    async def publish(deal):
+        posted.append(deal)
+
+    db = await Database.open(":memory:")
+    try:
+        collector = SimpleNamespace(store="kabum", warnings=[], collect=collect)
+        telegram = Destination(key="telegram:@promos", min_discount=20, publish=publish)
+        bot = TechDealsBot(load_settings({"DISCORD_TOKEN": "x"}), db, [collector], [telegram])
+        report = await bot.run_once()
+    finally:
+        await db.close()
+    assert [d.offer.product_id for d in posted] == ["1"]
+    assert report.published == 1
+
+
+def test_status_hides_telegram_errors_from_servers():
+    report = CycleReport(
+        started_at=datetime(2026, 12, 7, tzinfo=UTC),
+        errors=["telegram:@promos: Forbidden"],
+    )
+    assert "telegram" not in status_text(GuildConfig(1, 10, None), report, 20)

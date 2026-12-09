@@ -38,6 +38,9 @@ def build_destinations(
     return destinations
 
 
+_DESTINATION_PREFIXES = ("discord:", "telegram:")
+
+
 def status_text(
     config: GuildConfig | None, report: CycleReport | None, default_min_discount: int
 ) -> str:
@@ -59,19 +62,28 @@ def status_text(
         f" / {report.published} publicadas"
     )
     own = f"discord:{channel_id}:"
-    relevant = [e for e in report.errors if not e.startswith("discord:") or e.startswith(own)]
+    relevant = [
+        e for e in report.errors if not e.startswith(_DESTINATION_PREFIXES) or e.startswith(own)
+    ]
     lines.extend(f"⚠️ {error}" for error in relevant[:10])
     return "\n".join(lines)
 
 
 class TechDealsBot(discord.Client):
-    def __init__(self, settings: Settings, db: Database, collectors: Sequence[Collector]) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        db: Database,
+        collectors: Sequence[Collector],
+        extra_destinations: Sequence[Destination] = (),
+    ) -> None:
         intents = discord.Intents.none()
         intents.guilds = True
         super().__init__(intents=intents)
         self.settings = settings
         self.db = db
         self.collectors = list(collectors)
+        self.extra_destinations = list(extra_destinations)  # ex.: canal do Telegram
         self.tree = app_commands.CommandTree(self)
         self.last_report: CycleReport | None = None
         self._loop = tasks.loop(minutes=settings.interval_minutes)(self._tick)
@@ -103,6 +115,7 @@ class TechDealsBot(discord.Client):
     async def run_once(self) -> CycleReport:
         configs = await self.db.list_guild_configs()
         destinations = build_destinations(configs, self.settings.default_min_discount, self._send)
+        destinations += self.extra_destinations
         report = await run_cycle(
             self.collectors,
             self.db,
